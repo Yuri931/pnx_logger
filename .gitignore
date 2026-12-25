@@ -1,0 +1,6 @@
+﻿build/
+CMakeUserPresets.json
+*.log
+captures/
+pnx-watch.json
+tm32_template

@@ -1,0 +1,4 @@
+﻿seq,ms,cycles,lx,ly,rx,ry,buttons,source,valid,published,waiting,permitted,timed_out,seen,gap,input_valid,fresh,wait_neutral,online,good_gap_ms,auto_age_ms,remaining_ms,event,reason
+1,12,81313,,,,,,control,,,,,,,,0,0,1,0,,12,,INITIAL,尚无快照
+1,62,8545853,,,,,,PS2,0,0,1,1,0,0,0,,,,,0,,,INITIAL,无有效帧
+2,182,28705876,,,,,,PS2,0,0,1,1,1,0,0,,,,,120,,,PS2_NO_SIGNAL,有效帧超时

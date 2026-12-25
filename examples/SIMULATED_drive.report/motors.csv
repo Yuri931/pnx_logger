@@ -1,0 +1,5 @@
+﻿frames,last_ms,cycles,max_gap_ms,losses,online,id,status
+6000,5849,739396544,1,0,1,0x201,online
+6000,5849,739396544,1,0,1,0x202,online
+5940,5849,739396544,61,1,1,0x203,online
+6000,5849,739396544,1,0,1,0x204,online

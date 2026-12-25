@@ -1,0 +1,2 @@
+﻿seq,ms,cycles,irq,esr,rf0r,ier,tsr,msr,hal_before,hal_after,remaining,entered,exited,popped,skipped,reason,polls,published,loops,completed,last201,last202,last203,last204,count201,count202,count203,count204,finished,name,TEC_low,REC,LEC,BOFF,pending,notify
+1,12,110562,38,0x80030,0x0,0x8f0a,0x1c000009,0xc,0x0,0x20,0x0,1,1,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,1,first_error,8,0,3,0,0,1
