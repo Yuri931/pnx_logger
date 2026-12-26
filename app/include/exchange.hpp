@@ -34,7 +34,7 @@ struct exchange
     uint32_t duplicates = 0;
     uint32_t invalid = 0;
 
-    void enter(bool automatic_now, bool loaded, uint32_t now)
+    void enter(bool automatic_now, uint32_t now)
     {
         automatic = automatic_now;
         start_ms = now;
@@ -42,7 +42,7 @@ struct exchange
         paused = false;
         stabilizing = false;
         stopped = false;
-        ready = automatic && loaded;
+        ready = automatic;
         opening = false;
         done = false;
         live = false;
@@ -53,11 +53,7 @@ struct exchange
         tx.event = {};
         if (automatic)
         {
-            // tx.event.set(ready ? 1 : 2);
-            if (ready) // 加
-            {
-                tx.event.set(1);
-            }
+            tx.event.set(1);
         }
     }
 

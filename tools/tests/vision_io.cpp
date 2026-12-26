@@ -21,15 +21,15 @@ namespace memory { template <unsigned N> struct buffer { uint8_t bytes[N]; }; }
 struct Port { unsigned instance; };
 namespace user_config
 {
-constexpr Port rfid_uart{6}, vt03_uart{3};
+constexpr Port rfid_uart{1}, vt03_uart{6};
 constexpr bool remoter_vt03_enabled = false;
 }
 namespace vision
 {
-constexpr Port uart{1};
+constexpr Port uart{6};
 constexpr bool claw_enabled = true;
 constexpr unsigned claw = 0, open_us = 1700, closed_us = 1140;
-constexpr unsigned closing_ms = 350, opening_ms = 350, can_timeout_ms = 30;
+constexpr unsigned opening_ms = 350, can_timeout_ms = 30;
 constexpr float max_speed = 0.7f, max_spin = 4;
 }
 namespace servo
@@ -80,27 +80,24 @@ int main()
     };
     step(0, false);
     manual_claw(button_square, 0, 1);
-    assert(!loaded);
+    assert(!state.ready);
     manual_claw(button_triangle, button_triangle, 2);
     manual_claw(0, button_triangle, 20);
     manual_claw(0, 0, 30);
-    manual_claw(button_square, 0, 379);
-    assert(!loaded);
-    manual_claw(button_square, 0, 380);
-    assert(loaded);
+    assert(claw_pulse_us == open_us - claw_step_us);
     for (auto key : {button_up, button_down, button_left, button_right})
     {
         manual_claw(key, key, 400);
-        assert(loaded);
+        assert(claw_pulse_us == open_us - claw_step_us);
     }
     step(410, true);
-    assert(loaded && state.ready && state.tx.event.value == 1);
+    assert(state.ready && state.tx.event.value == 1);
     step(420, false);
     step(430, true);
-    assert(loaded && state.ready);
+    assert(state.ready);
     bsp::usart::rx = status::error;
     step(431, true);
-    assert(state.paused && !state.fault && loaded && bsp::usart::rx == status::ok);
+    assert(state.paused && !state.fault && state.ready && bsp::usart::rx == status::ok);
     step(432, true);
     step(532, true);
     assert(!state.paused && state.tx.mode.active && state.tx.event.value == 1);
@@ -112,21 +109,22 @@ int main()
     uint8_t junk[]{0};
     for (unsigned i = 0; i < 9; ++i)
     {
-        receive(1, junk, 1);
+        receive(uart.instance, junk, 1);
     }
     step(600, true);
     assert(state.paused && !state.live && !state.fault);
     step(610, false);
-    manual_claw(button_cross, 0, 611);
-    assert(!loaded);
-    step(620, true);
-    assert(!state.ready && state.tx.event.value == 2);
+    manual_claw(button_cross, button_cross, 611);
+    manual_claw(0, button_cross, 627);
+    assert(!state.ready && claw_pulse_us == open_us);
+    step(628, true);
+    assert(state.ready && state.tx.event.value == 1);
     step(630, false);
     pwm_ok = false;
     manual_claw(button_triangle, button_triangle, 640);
     manual_claw(0, button_triangle, 660);
     manual_claw(0, 0, 670);
     manual_claw(button_square, 0, 1100);
-    assert(!loaded && claw_errors == 1);
+    assert(!state.ready && claw_errors == 1);
     std::puts("claw, mode switch and UART recovery OK");
 }

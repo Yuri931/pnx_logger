@@ -61,7 +61,7 @@
             "remoter_vt03_enabled": false,
             "remoter_ps2_enabled": false,
             "bmi088_heater_enabled": false,
-            "rfid_uart": "usart6",
+            "rfid_uart": "usart1",
             "buzzer_timer": "tim4",
             "buzzer_channel": 3
         }
