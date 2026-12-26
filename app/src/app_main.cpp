@@ -166,13 +166,13 @@ void run_control(ULONG)
         if (!chassis::service_can(HAL_GetTick()))
         {
             vision::state.pause();
-            latched = chassis::mode::relax;
+            // latched = chassis::mode::relax;
             wait_neutral = true;
             last_auto_ms = HAL_GetTick();
-            if (stair::automatic())
-            {
-                stair::stop_auto();
-            }
+            // if (stair::automatic())
+            // {
+            //     stair::stop_auto();
+            // }
         }
         uint32_t stamp = 0;
         bool valid = false;
@@ -192,7 +192,8 @@ void run_control(ULONG)
         {
             wait_neutral = false;
         }
-        const bool online = fresh && !wait_neutral && remotes::enabled();
+        // const bool online = fresh && !wait_neutral && remotes::enabled();
+        const bool online = fresh && remotes::enabled();
         // 自动模式下也要能读 SELECT 退出，所以按键不随 wait_neutral 清零。
         const uint16_t buttons = fresh && remotes::enabled() ? remote.buttons : 0;
         const uint16_t pressed = static_cast<uint16_t>(buttons & ~last_buttons); // 新按下的
@@ -609,9 +610,10 @@ extern "C" void app_start()
 #ifdef CAR_LOG
     logger::mark(logger::create_control);
 #endif
-    if (const auto created = tx_thread_create(&control_thread, const_cast<CHAR*>("chassis"), run_control, 0,
-            control_stack, sizeof(control_stack), control_priority, control_priority,
-            TX_NO_TIME_SLICE, TX_AUTO_START); created != TX_SUCCESS)
+    if (const auto created = tx_thread_create(&control_thread, const_cast<CHAR*>("chassis"),
+            run_control, 0, control_stack, sizeof(control_stack), control_priority,
+            control_priority, TX_NO_TIME_SLICE, TX_AUTO_START);
+        created != TX_SUCCESS)
     {
 #ifdef CAR_LOG
         logger::state.error = created;

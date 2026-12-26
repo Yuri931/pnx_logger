@@ -192,13 +192,14 @@ void manual_claw(uint16_t pressed, uint16_t held, uint32_t now) noexcept
         manual_closing = false;
         closed = close_written;
         closed_ms = now;
+        loaded = true; // 加的
         // 不重新写 PWM，保持松开三角键前的最后脉宽
     }
-    else if ((pressed & ps2_remote::button_square) && closed && now - closed_ms >= closing_ms)
-    {
-        // 方块确认的是夹持物。方向键只调臂，不改变装载状态。
-        loaded = true;
-    }
+    // else if ((pressed & ps2_remote::button_square) && closed && now - closed_ms >= closing_ms)
+    // {
+    //     // 方块确认的是夹持物。方向键只调臂，不改变装载状态。
+    //     loaded = true;
+    // }
 }
 
 bool update(bool automatic, chassis::mode& mode, chassis::target& target) noexcept
@@ -263,12 +264,13 @@ bool update(bool automatic, chassis::mode& mode, chassis::target& target) noexce
 #ifdef CAR_LOG_VISION
                         if (id == 1 && n == 12)
                         {
-                            const float applied[]{state.target.vx, state.target.vy, state.target.omega};
+                            const float applied[]{state.target.vx, state.target.vy,
+                                state.target.omega};
                             const float feedback[]{measured.vx, measured.vy, measured.omega};
-                            const uint8_t flags = (invalid_before != state.invalid) |
-                                (state.automatic << 1) | (state.fault << 2) |
-                                (state.tx.mode.active << 3) | (state.stopped << 4) | (ok << 5) |
-                                (state.paused << 6);
+                            const uint8_t flags =
+                                (invalid_before != state.invalid) | (state.automatic << 1) |
+                                (state.fault << 2) | (state.tx.mode.active << 3) |
+                                (state.stopped << 4) | (ok << 5) | (state.paused << 6);
                             logger::camera_frame(seq, part.stamp, data, applied, feedback, flags);
                         }
 #endif

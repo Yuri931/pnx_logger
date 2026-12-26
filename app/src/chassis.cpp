@@ -138,9 +138,9 @@ bool service_can(uint32_t now) noexcept
     {
         return true;
     }
-    selected = mode::relax;
-    requested = {};
-    relax_all();
+    // selected = mode::relax;
+    // requested = {};
+    // relax_all();
     if (restart_attempts && now - last_attempt < tuning::can_retry_ms)
     {
         return false;
@@ -262,9 +262,10 @@ void update() noexcept
 #ifdef CAR_LOG
     logger::state.stage = logger::drive;
 #endif
-    target actual{};
-    if (bsp::can::current_status(tuning::drive_bus) != status::ok ||
-        (selected == mode::wheel && !measure(actual, tuning::feedback_timeout_ms)))
+    // target actual{};
+    // if (bsp::can::current_status(tuning::drive_bus) != status::ok ||
+    //     (selected == mode::wheel && !measure(actual, tuning::feedback_timeout_ms)))
+    if (bsp::can::current_status(tuning::drive_bus) != status::ok)
     {
         relax_all();
     }
@@ -297,25 +298,25 @@ void update() noexcept
     }
 
     // 反馈超时的电机强制退到空转：断线、上电顺序错、电调没接上都表现为这里被清掉。
-    for (auto& item : wheels)
-    {
-        if (item.motor_state != motor::state::online)
-        {
-            if (selected == mode::wheel)
-            {
-                relax_all();
-                for (auto& wheel : wheels)
-                {
-                    (void)wheel.update();
-                }
-                break;
-            }
-            item.motor_mode = motor::mode::relax;
-            item.speed_pid.clear();
-            // manager 已经算过 output，单改 mode 不会让本次 CAN 帧归零。
-            (void)item.update();
-        }
-    }
+    // for (auto& item : wheels)
+    // {
+    //     if (item.motor_state != motor::state::online)
+    //     {
+    //         if (selected == mode::wheel)
+    //         {
+    //             relax_all();
+    //             for (auto& wheel : wheels)
+    //             {
+    //                 (void)wheel.update();
+    //             }
+    //             break;
+    //         }
+    //         item.motor_mode = motor::mode::relax;
+    //         item.speed_pid.clear();
+    //         // manager 已经算过 output，单改 mode 不会让本次 CAN 帧归零。
+    //         (void)item.update();
+    //     }
+    // }
 #ifdef CAR_LOG
     logger::state.stage = logger::sending;
 #endif
