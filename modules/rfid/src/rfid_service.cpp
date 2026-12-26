@@ -1,5 +1,5 @@
 #include "rfid_service.hpp"
-#include "remoter.hpp"
+#include "rfid_gate.hpp"
 #include "buzzer.hpp"
 #include "user_config.hpp"
 
@@ -15,7 +15,7 @@ volatile uint32_t received_size = 0;
 volatile bool overflow = false;
 sample current{};
 sample cached{};
-bool recognized = false;
+gate access{};
 bool attempted = false;
 pnxtypes::status initialization = pnxtypes::status::not_initialized;
 
@@ -25,30 +25,6 @@ void publish() noexcept
     TX_DISABLE
     cached = current;
     TX_RESTORE
-}
-
-uint8_t accept(const rfid::data& data) noexcept
-{
-    const auto value = data[0];
-    if (value != 0x00 && value != 0x01)
-    {
-        return 0;
-    }
-    for (const auto byte : data)
-    {
-        if (byte != value)
-        {
-            return 0;
-        }
-    }
-    const bool enabled = value == 0;
-    if (recognized && remotes::enabled() == enabled)
-    {
-        return 0;
-    }
-    recognized = true;
-    remotes::set_enabled(enabled);
-    return enabled ? 2 : 1;
 }
 
 rfid::decoder decoder{user_config::rfid::address};
@@ -133,7 +109,7 @@ void run(ULONG)
         {
             current.online = false;
             // Re-arm the next presentation; losing the card never changes remote permission.
-            recognized = false;
+            access.recognized = false;
             current.last_status = rx_failed ? bsp::usart::rx_status(port) : status::timeout;
             pending = false;
             decoder.reset();
@@ -156,7 +132,7 @@ void run(ULONG)
                 wait_ms = user_config::rfid::poll_ms;
                 current.online = false;
                 // Re-arm the next presentation; losing the card never changes remote permission.
-                recognized = false;
+                access.recognized = false;
                 current.last_status = status::error;
             }
             else if (result == decode_result::success)
@@ -169,7 +145,7 @@ void run(ULONG)
                 ++current.sequence;
                 current.online = true;
                 current.last_status = status::ok;
-                const auto beeps = accept(data);
+                const auto beeps = access.accept(data);
                 if (beeps != 0)
                 {
                     current.buzzer_status = sound.play(beeps, now);
@@ -194,7 +170,7 @@ void run(ULONG)
             {
                 current.online = false;
                 // Re-arm the next presentation; losing the card never changes remote permission.
-                recognized = false;
+                access.recognized = false;
                 current.last_status = status::error;
             }
             sent_ms = HAL_GetTick();

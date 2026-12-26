@@ -28,7 +28,7 @@ int main()
         const uint8_t ack[]{0x11, 0, seq};
         e.receive(3, 0, ack, 3, 0, 0, 0.7f, 4, open);
     };
-    e.enter(true, true, 0);
+    e.enter(true, 0);
     e.tx.send(0, nullptr, send);
     const auto old = e.tx.mode.seq;
     confirm(old);
@@ -79,7 +79,7 @@ int main()
     e.tx.mode.active = false;
     speed(666, 666);
     assert(e.stopped && e.target.vx == 0 && opens == 1);
-    e.enter(true, true, 700);
+    e.enter(true, 700);
     e.tx.mode.active = e.tx.event.active = false;
     speed(701, 701);
     pwm_ok = false;
@@ -95,7 +95,7 @@ int main()
     e.tick(49, true, 350);
     assert(!e.paused && e.tx.mode.active && !e.driving());
     assert(e.tx.event.active && e.tx.event.value == 2);
-    e.enter(false, false, 100);
+    e.enter(false, 100);
     speed(101, 101);
     assert(!e.driving());
     std::puts("vision recovery OK");

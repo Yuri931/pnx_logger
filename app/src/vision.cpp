@@ -4,13 +4,14 @@
 #include "main.h"
 #include "ps2_remote.hpp"
 #include "user_config.hpp"
+#include <algorithm>
 
 namespace vision
 {
 using pnxtypes::status;
 exchange state{};
 decoder parser{};
-bool loaded = false;
+
 uint32_t rx_errors = 0;
 uint32_t tx_errors = 0;
 uint32_t claw_errors = 0;
@@ -22,14 +23,11 @@ static_assert(port != user_config::rfid_uart.instance, "RFID and vision need sep
 static_assert(!user_config::remoter_vt03_enabled || port != user_config::vt03_uart.instance,
     "Free the VT03 port first");
 
-bool closed = false;
-uint32_t closed_ms = 0;
 bool first = true;
 
 uint32_t claw_pulse_us = open_us;
 uint32_t last_claw_move_ms = 0;
-bool manual_closing = false;
-bool close_written = false;
+
 constexpr uint32_t claw_step_us = 10;
 constexpr uint32_t claw_step_period_ms = 16;
 
@@ -77,10 +75,7 @@ bool write_claw(uint32_t pulse)
 
 bool release()
 {
-    closed = false;
-    loaded = false;
-    manual_closing = false;
-    close_written = false;
+
     claw_pulse_us = open_us;
     return write_claw(open_us);
 }
@@ -117,7 +112,7 @@ bool submit(const uint8_t* data, unsigned size)
 
 status init() noexcept
 {
-    // CubeMX 的 USART1 初始为 921600。BSP 重新配置后才选择 DMA 模式。
+    // 重新配置串口后再选择 DMA 模式。
     auto result = bsp::usart::configure(port, bsp::usart::line_config{115200});
     if (result == status::ok)
     {
@@ -137,67 +132,43 @@ status init() noexcept
 
 void manual_claw(uint16_t pressed, uint16_t held, uint32_t now) noexcept
 {
-    if (!claw_enabled)
+    const bool opening = (held & ps2_remote::button_cross) != 0;
+    const bool closing = (held & ps2_remote::button_triangle) != 0;
+
+    // 两键都松开或同时按下，保持当前脉宽
+    if (!claw_enabled || opening == closing)
     {
         return;
     }
-    if (pressed & ps2_remote::button_cross)
-    {
-        (void)release();
-    }
-    else if (held & ps2_remote::button_triangle)
-    {
-        if (!manual_closing)
-        {
-            manual_closing = true;
-            close_written = false;
-            closed = false;
-            loaded = false;
-            last_claw_move_ms = now;
-        }
 
-        if (now - last_claw_move_ms >= claw_step_period_ms)
-        {
-            if (closed_us > open_us)
-            {
-                if (claw_pulse_us + claw_step_us < closed_us)
-                {
-                    claw_pulse_us += claw_step_us;
-                }
-                else
-                {
-                    claw_pulse_us = closed_us;
-                }
-            }
-            else
-            {
-                if (claw_pulse_us > closed_us + claw_step_us)
-                {
-                    claw_pulse_us -= claw_step_us;
-                }
-                else
-                {
-                    claw_pulse_us = closed_us;
-                }
-            }
+    if (pressed & (ps2_remote::button_cross | ps2_remote::button_triangle))
+    {
+        last_claw_move_ms = now;
+    }
 
-            last_claw_move_ms = now;
-            closed = false;
-            loaded = false;
-            close_written = write_claw(claw_pulse_us);
-        }
-    }
-    else if (manual_closing)
+    const uint32_t target = opening ? open_us : closed_us;
+
+    if (claw_pulse_us == target || now - last_claw_move_ms < claw_step_period_ms)
     {
-        manual_closing = false;
-        closed = close_written;
-        closed_ms = now;
-        // 不重新写 PWM，保持松开三角键前的最后脉宽
+        return;
     }
-    else if ((pressed & ps2_remote::button_square) && closed && now - closed_ms >= closing_ms)
+
+    last_claw_move_ms = now;
+
+    uint32_t next = claw_pulse_us;
+
+    if (next < target)
     {
-        // 方块确认的是夹持物。方向键只调臂，不改变装载状态。
-        loaded = true;
+        next += std::min(claw_step_us, target - next);
+    }
+    else
+    {
+        next -= std::min(claw_step_us, next - target);
+    }
+
+    if (write_claw(next))
+    {
+        claw_pulse_us = next;
     }
 }
 
@@ -223,9 +194,8 @@ bool update(bool automatic, chassis::mode& mode, chassis::target& target) noexce
     if (switching)
     {
         parser.used = 0;
-        state.enter(automatic, loaded, now);
-        // 切换模式不消耗确认。只有开爪或开始重新夹持才撤销它。
-        manual_closing = false;
+        state.enter(automatic, now);
+        // 切换后不延续手动合爪动作。
     }
 
     const bool failed = bsp::usart::rx_status(port) != status::ok;
@@ -263,12 +233,13 @@ bool update(bool automatic, chassis::mode& mode, chassis::target& target) noexce
 #ifdef CAR_LOG_VISION
                         if (id == 1 && n == 12)
                         {
-                            const float applied[]{state.target.vx, state.target.vy, state.target.omega};
+                            const float applied[]{state.target.vx, state.target.vy,
+                                state.target.omega};
                             const float feedback[]{measured.vx, measured.vy, measured.omega};
-                            const uint8_t flags = (invalid_before != state.invalid) |
-                                (state.automatic << 1) | (state.fault << 2) |
-                                (state.tx.mode.active << 3) | (state.stopped << 4) | (ok << 5) |
-                                (state.paused << 6);
+                            const uint8_t flags =
+                                (invalid_before != state.invalid) | (state.automatic << 1) |
+                                (state.fault << 2) | (state.tx.mode.active << 3) |
+                                (state.stopped << 4) | (ok << 5) | (state.paused << 6);
                             logger::camera_frame(seq, part.stamp, data, applied, feedback, flags);
                         }
 #endif

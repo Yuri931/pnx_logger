@@ -113,10 +113,10 @@ struct stair_arm_config
 inline constexpr stair_arm_config stair_arms[] = {
     {{bsp::peripherals::tim1, bsp::pwm::channel::ch4, 500, 2500, servo::servo_role::stair, 0.0f,
          1500.0f, 1.0f},
-        1500, 990}, // 前左大摇臂
+        500, 2500}, // 前左大摇臂
     {{bsp::peripherals::tim8, bsp::pwm::channel::ch2, 500, 2500, servo::servo_role::stair, 0.0f,
          1500.0f, 1.0f},
-        1500, 2010}, // 前右大摇臂
+        2500, 500}, // 前右大摇臂
     {{bsp::peripherals::tim8, bsp::pwm::channel::ch3, 500, 2500, servo::servo_role::stair, 0.0f,
          1500.0f, 1.0f},
         1500, 900}, // 底盘小摇臂

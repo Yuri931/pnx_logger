@@ -227,11 +227,6 @@ void stop_auto() noexcept
 
 void manual(uint16_t buttons, uint32_t now_ms) noexcept
 {
-    if (state != mode::debug)
-    {
-        return;
-    }
-
     float delta_s = 0.0f;
     if (!tick_due(now_ms, delta_s))
     {
@@ -239,21 +234,21 @@ void manual(uint16_t buttons, uint32_t now_ms) noexcept
     }
 
     const float delta = tuning::stair.pulse_rate_us_per_s * delta_s;
-    const bool up = (buttons & ps2_remote::button_circle) != 0;
-    const bool front = (buttons & ps2_remote::button_l2) != 0;
-    const bool small = (buttons & ps2_remote::button_r2) != 0;
 
-    for (uint8_t i = 0; i < arm_count; ++i)
+    const bool down = (buttons & ps2_remote::button_l1) != 0;
+    const bool up = (buttons & ps2_remote::button_l2) != 0;
+
+    // 两键都松开或同时按下，保持当前位置
+    if (down == up)
+    {
+        return;
+    }
+
+    // 只控制两个大摇臂
+    for (uint8_t i = front_left; i <= front_right; ++i)
     {
         const auto& cfg = tuning::stair_arms[i];
-        if (up)
-        {
-            move_arm(i, cfg.home_us, delta);
-        }
-        else if ((i == rear) ? small : front)
-        {
-            move_arm(i, cfg.down_us, delta);
-        }
+        move_arm(i, down ? cfg.down_us : cfg.home_us, delta);
     }
 
     debug.step = 0;

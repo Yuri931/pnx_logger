@@ -9,6 +9,15 @@ import math
 root = Path(__file__).resolve().parents[2]
 with tempfile.TemporaryDirectory(dir=root / 'tools') as work:
     work = Path(work)
+    for logging in (False, True):
+        gate = work / ('rfid_log.exe' if logging else 'rfid.exe')
+        flags = ['-DCAR_LOG'] if logging else []
+        sp.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-O2', *flags, '-Iapp/include',
+                '-Ilibs/types/include', '-Ilibs/crc/include', '-Imodules/rfid/include',
+                '-Idevices/rfid/include', '-Idevices/remoter/remoter/include',
+                'devices/remoter/remoter/src/remoter.cpp', 'tools/tests/rfid_mode.cpp',
+                '-o', str(gate)], cwd=root, check=True)
+        sp.run([gate], check=True)
     recovery = work / 'recovery.exe'
     sp.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-O2', '-Iapp/include',
             '-Ilibs/crc/include', 'tools/tests/recovery.cpp', '-o', str(recovery)],

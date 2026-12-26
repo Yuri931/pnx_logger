@@ -1,5 +1,6 @@
 #include "logger.hpp"
 #include "ps2_remote.hpp"
+#include "control_mode.hpp"
 
 #include "bsp_dwt.hpp"
 #include "bsp_gpio.hpp"
@@ -136,6 +137,7 @@ void run(ULONG) // 线程入口
 {
 #ifdef CAR_LOG
     logger::state.ps2_started = 1;
+    control::exit_button exit_button{};
 #endif
     static constexpr uint8_t query[remotes::ps2::frame_size]{0x01, 0x42, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00};
@@ -163,6 +165,10 @@ void run(ULONG) // 线程入口
         if (now - last_good > timeout_ms || !diag.permitted)
         {
             diag.waiting = true;
+            TX_INTERRUPT_SAVE_AREA
+            TX_DISABLE
+            snapshot_valid = false;
+            TX_RESTORE
         }
         bool valid = false;
         remotes::ps2::sample sample{};
@@ -183,6 +189,14 @@ void run(ULONG) // 线程入口
                 ++diag.bad_frames;
             }
         }
+#ifdef CAR_LOG
+        // 权限关闭后 decode() 已清空按钮，仅从有效的低有效原始帧取 SELECT。
+        const bool select_down = (raw.bytes[3] & button_select) == 0;
+        if (exit_button.update(diag.permitted, valid, now - last_good > timeout_ms, select_down))
+        {
+            remotes::set_enabled(true);
+        }
+#endif
         if (valid)
         {
             last_good = now;

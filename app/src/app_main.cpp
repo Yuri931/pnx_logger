@@ -1,5 +1,6 @@
 #include "logger.hpp"
 #include "chassis.hpp"
+#include "control_mode.hpp"
 #include "vision.hpp"
 #include "tuning.hpp"
 
@@ -134,9 +135,9 @@ void run_control(ULONG)
 #ifdef CAR_LOG
     logger::state.control_started = 1;
 #endif
-    uint8_t bench = 0;
-    chassis::mode latched = chassis::mode::relax;
-    bool automatic = false;
+    // uint8_t bench = 0;
+    // chassis::mode latched = chassis::mode::relax;
+    control::mode driving{};
 
     // 机械臂：整臂 / 单舵机
 
@@ -155,7 +156,7 @@ void run_control(ULONG)
     led_state ui{};
     chassis::target drive_target{};
 
-    update_led(ui, automatic);
+    update_led(ui, driving.automatic);
 
     for (;;)
     {
@@ -166,13 +167,8 @@ void run_control(ULONG)
         if (!chassis::service_can(HAL_GetTick()))
         {
             vision::state.pause();
-            latched = chassis::mode::relax;
             wait_neutral = true;
             last_auto_ms = HAL_GetTick();
-            if (stair::automatic())
-            {
-                stair::stop_auto();
-            }
         }
         uint32_t stamp = 0;
         bool valid = false;
@@ -192,119 +188,114 @@ void run_control(ULONG)
         {
             wait_neutral = false;
         }
-        const bool online = fresh && !wait_neutral && remotes::enabled();
-        // 自动模式下也要能读 SELECT 退出，所以按键不随 wait_neutral 清零。
-        const uint16_t buttons = fresh && remotes::enabled() ? remote.buttons : 0;
-        const uint16_t pressed = static_cast<uint16_t>(buttons & ~last_buttons); // 新按下的
+        const bool permitted = remotes::enabled();
+        const uint16_t buttons = fresh && permitted ? remote.buttons : 0;
+        const uint16_t edges = static_cast<uint16_t>(buttons & ~last_buttons);
+        const bool select_pressed =
+            (edges & ps2_remote::button_select) && (driving.automatic || !wait_neutral);
+
+        if (driving.update(permitted, select_pressed, false))
+        {
+            drive_target = {};
+            resetting = false;
+            wait_neutral = true;
+            last_auto_ms = now;
+        }
+        // 切换当帧禁止 START、换档和机械臂操作。手动恢复必须先松键、回中。
+        const bool automatic = driving.automatic;
+        const bool online = fresh && permitted && !automatic && !wait_neutral;
+        if (!online)
+        {
+            resetting = false;
+        }
+
+        const uint16_t pressed = online ? edges : 0;
 
 #ifdef CAR_LOG
-        logger::input(now, stamp, buttons, pressed, valid, fresh, wait_neutral, online, remote,
+        logger::input(now, stamp, buttons, edges, valid, fresh, wait_neutral, online, remote,
             last_auto_ms);
 #endif
-        // SELECT：台阶模式中退出到 off；普通模式下保持原来的视觉自动切换。
-        if ((pressed & ps2_remote::button_select) != 0)
-        {
-            if (stair::active())
-            {
-                stair::leave();
-            }
-            else
-            {
-                automatic = !automatic;
-                latched = chassis::mode::relax;
-                bench = 0;
-                wait_neutral = true;
-                last_auto_ms = now;
+        //         // 台阶模式：START 进入调试；调试中再按 START 启动自动。
+        //         if (online && (pressed & ps2_remote::button_start) != 0)
+        //         {
+        //             if (!stair::active())
+        //             {
+        //                 stair::enter_debug();
+        //             }
+        //             else if (!stair::automatic() && stair::begin_auto(now))
+        //             {
+        //                 wait_neutral = true;
+        //                 last_auto_ms = now;
+        //             }
+        //         }
 
-                if (!automatic)
-                {
-                    chassis::set(chassis::mode::relax);
-                    chassis::command({});
-                    chassis::update();
-                }
-            }
-        }
+        //         chassis::mode now_mode = chassis::mode::relax;
+        //         chassis::target target{};
 
-        // 台阶模式：START 进入调试；调试中再按 START 启动自动。
-        if (online && (pressed & ps2_remote::button_start) != 0)
-        {
-            if (!stair::active())
-            {
-                stair::enter_debug();
-            }
-            else if (!stair::automatic() && stair::begin_auto(now))
-            {
-                wait_neutral = true;
-                last_auto_ms = now;
-            }
-        }
+        //         // ── 台阶模式：调试手动 / 一键自动 ────────────────────────────────────
+        //         if (stair::active())
+        //         {
+        //             if (stair::automatic())
+        //             {
+        //                 if (stair::update_auto(now, target) == stair::result::running)
+        //                 {
+        //                     now_mode = chassis::mode::wheel;
+        //                 }
+        //                 else
+        //                 {
+        //                     stair::stop_auto();
+        //                     target = {};
+        //                     wait_neutral = true;
+        //                     last_auto_ms = now;
+        //                 }
+        //             }
+        //             else if (online)
+        //             {
+        //                 stair::manual(buttons, now);
+        //                 now_mode = chassis::mode::wheel;
+        //                 target.vx = std::clamp(remote.right_x * tuning::body_max_velocity,
+        //                     -tuning::stair.debug_velocity_max, tuning::stair.debug_velocity_max);
+        //                 target.vy = std::clamp(remote.right_y * tuning::body_max_velocity,
+        //                     -tuning::stair.debug_velocity_max, tuning::stair.debug_velocity_max);
+        //                 target.omega = std::clamp(remote.left_x * tuning::body_max_omega,
+        //                     -tuning::stair.debug_omega_max, tuning::stair.debug_omega_max);
+        //             }
 
+        //             stair::debug.target_vx = target.vx;
+        //             stair::debug.target_vy = target.vy;
+        //             stair::debug.target_omega = target.omega;
+
+        //             update_led(ui, stair::automatic());
+        //             chassis::select(0);
+        //             chassis::set(now_mode);
+        //             chassis::command(target);
+        //             chassis::update();
+
+        //             chassis::target actual{};
+        //             const bool speed_ok = chassis::measure(actual, 30);
+        //             stair::debug.speed_valid = speed_ok ? 1 : 0;
+        //             if (speed_ok)
+        //             {
+        //                 stair::debug.speed_vx = actual.vx;
+        //                 stair::debug.speed_vy = actual.vy;
+        //                 stair::debug.speed_omega = actual.omega;
+        //             }
+
+        //             last_buttons = buttons;
+        // #ifdef CAR_LOG
+        //             logger::state.last_complete_cycles = DWT->CYCCNT;
+        //             ++logger::state.completed;
+        //             logger::state.stage = logger::sleeping;
+        // #endif
+        //             tx_thread_sleep(1);
+        //             continue;
+        //         }
         chassis::mode now_mode = chassis::mode::relax;
         chassis::target target{};
-
-        // ── 台阶模式：调试手动 / 一键自动 ────────────────────────────────────
-        if (stair::active())
-        {
-            if (stair::automatic())
-            {
-                if (stair::update_auto(now, target) == stair::result::running)
-                {
-                    now_mode = chassis::mode::wheel;
-                }
-                else
-                {
-                    stair::stop_auto();
-                    target = {};
-                    wait_neutral = true;
-                    last_auto_ms = now;
-                }
-            }
-            else if (online)
-            {
-                stair::manual(buttons, now);
-                now_mode = chassis::mode::wheel;
-                target.vx = std::clamp(remote.right_x * tuning::body_max_velocity,
-                    -tuning::stair.debug_velocity_max, tuning::stair.debug_velocity_max);
-                target.vy = std::clamp(remote.right_y * tuning::body_max_velocity,
-                    -tuning::stair.debug_velocity_max, tuning::stair.debug_velocity_max);
-                target.omega = std::clamp(remote.left_x * tuning::body_max_omega,
-                    -tuning::stair.debug_omega_max, tuning::stair.debug_omega_max);
-            }
-
-            stair::debug.target_vx = target.vx;
-            stair::debug.target_vy = target.vy;
-            stair::debug.target_omega = target.omega;
-
-            update_led(ui, stair::automatic());
-            chassis::select(0);
-            chassis::set(now_mode);
-            chassis::command(target);
-            chassis::update();
-
-            chassis::target actual{};
-            const bool speed_ok = chassis::measure(actual, 30);
-            stair::debug.speed_valid = speed_ok ? 1 : 0;
-            if (speed_ok)
-            {
-                stair::debug.speed_vx = actual.vx;
-                stair::debug.speed_vy = actual.vy;
-                stair::debug.speed_omega = actual.omega;
-            }
-
-            last_buttons = buttons;
-#ifdef CAR_LOG
-            logger::state.last_complete_cycles = DWT->CYCCNT;
-            ++logger::state.completed;
-            logger::state.stage = logger::sleeping;
-#endif
-            tx_thread_sleep(1);
-            continue;
-        }
-
         if (vision::update(automatic, now_mode, target))
         {
             update_led(ui, automatic);
-            chassis::select(bench);
+            // chassis::select(bench);
             chassis::set(now_mode);
             chassis::command(target);
             chassis::update();
@@ -319,19 +310,19 @@ void run_control(ULONG)
         }
 
         // ── 底盘：L1 循环 relax -> 台架 -> 整车 -> relax ────────────────────
-        if ((pressed & ps2_remote::button_l1) != 0)
-        {
-            latched = (latched == chassis::mode::relax)      ? chassis::mode::velocity
-                      : (latched == chassis::mode::velocity) ? chassis::mode::wheel
-                                                             : chassis::mode::relax;
-            bench = 0;
-        }
+        // if ((pressed & ps2_remote::button_l1) != 0)
+        // {
+        //     latched = (latched == chassis::mode::relax)      ? chassis::mode::velocity
+        //               : (latched == chassis::mode::velocity) ? chassis::mode::wheel
+        //                                                      : chassis::mode::relax;
+        //     bench = 0;
+        // }
 
-        // ── 台架：L2 切换待测电机 ──────────────────────────────────────────
-        if ((pressed & ps2_remote::button_l2) != 0 && latched == chassis::mode::velocity)
-        {
-            bench = static_cast<uint8_t>((bench + 1) % tuning::wheel_count);
-        }
+        // // ── 台架：L2 切换待测电机 ──────────────────────────────────────────
+        // if ((pressed & ps2_remote::button_l2) != 0 && latched == chassis::mode::velocity)
+        // {
+        //     bench = static_cast<uint8_t>((bench + 1) % tuning::wheel_count);
+        // }
 
         // ── 机械臂：R1 切整臂/单舵机，R2 单舵机模式下换舵机 ────────────────
         if ((pressed & ps2_remote::button_r1) != 0)
@@ -352,26 +343,17 @@ void run_control(ULONG)
         }
 
         // ── 底盘指令 ──────────────────────────────────────────────────────
-        if (online && latched != chassis::mode::relax)
-        {
-            if (latched == chassis::mode::velocity) // 台架：速度环
-            {
-                now_mode = chassis::mode::velocity;
-                target.velocity = remote.wheel * tuning::bench_max_velocity;
-            }
-            else // 整车：麦轮解算
-            {
-                now_mode = chassis::mode::wheel;
-                target.vx = remote.right_x * tuning::body_max_velocity;
-                target.vy = remote.right_y * tuning::body_max_velocity;
-                target.omega = remote.left_x * tuning::body_max_omega;
-            }
-        }
-
-        // ── 机械臂：与底盘模式正交，始终响应 ──────────────────────────────
         if (online)
         {
+            now_mode = chassis::mode::wheel;
+            target.vx = remote.right_x * tuning::body_max_velocity;
+            target.vy = remote.right_y * tuning::body_max_velocity;
+            target.omega = remote.left_x * tuning::body_max_omega;
+
+            stair::manual(buttons, now);
+
             vision::manual_claw(pressed, buttons, now);
+            // vision::manual_claw(pressed, buttons, now);
             const bool up = (buttons & ps2_remote::button_up) != 0;
             const bool down = (buttons & ps2_remote::button_down) != 0;
             const bool left = (buttons & ps2_remote::button_left) != 0;
@@ -415,23 +397,23 @@ void run_control(ULONG)
                 if (b == tuning::arm.reset_base_us && e == tuning::arm.reset_elbow_us)
                 {
                     resetting = false;
-
-                    const float q1 = base.zero_angle_rad +
-                                     (static_cast<float>(b) - base.zero_pulse_us) / base.us_per_rad;
-                    const float theta2 =
-                        elbow.zero_angle_rad +
-                        (static_cast<float>(e) - elbow.zero_pulse_us) / elbow.us_per_rad;
-                    const float phi = theta2 - tuning::arm.c_rad;
-
-                    arm_x = tuning::arm.l1_mm * std::cos(q1) + tuning::arm.l3_mm * std::cos(phi);
-                    arm_y = tuning::arm.l1_mm * std::sin(q1) + tuning::arm.l3_mm * std::sin(phi);
-
-                    pose.q1 = q1;
-                    pose.theta2 = theta2;
-                    have_pose = true;
-                    joint_angle[0] = q1;
-                    joint_angle[1] = theta2;
                 }
+
+                const float q1 = base.zero_angle_rad +
+                                 (static_cast<float>(b) - base.zero_pulse_us) / base.us_per_rad;
+                const float theta2 =
+                    elbow.zero_angle_rad +
+                    (static_cast<float>(e) - elbow.zero_pulse_us) / elbow.us_per_rad;
+                const float phi = theta2 - tuning::arm.c_rad;
+
+                arm_x = tuning::arm.l1_mm * std::cos(q1) + tuning::arm.l3_mm * std::cos(phi);
+                arm_y = tuning::arm.l1_mm * std::sin(q1) + tuning::arm.l3_mm * std::sin(phi);
+
+                pose.q1 = q1;
+                pose.theta2 = theta2;
+                have_pose = true;
+                joint_angle[0] = q1;
+                joint_angle[1] = theta2;
             }
             if (whole_arm)
             {
@@ -496,14 +478,24 @@ void run_control(ULONG)
 
                 if (jogged)
                 {
-                    (void)servo::set_angle(tuning::servos[arm_index], joint_angle[arm_index]);
+                    const auto& s = tuning::servos[arm_index];
+                    auto& angle = joint_angle[arm_index];
+
+                    const float a =
+                        s.zero_angle_rad + (s.min_pulse_us - s.zero_pulse_us) / s.us_per_rad;
+                    const float b =
+                        s.zero_angle_rad + (s.max_pulse_us - s.zero_pulse_us) / s.us_per_rad;
+
+                    angle = std::clamp(angle, std::min(a, b), std::max(a, b));
+
+                    (void)servo::set_angle(s, angle);
                 }
             }
         }
 
         update_led(ui, automatic);
 
-        chassis::select(bench);
+        // chassis::select(bench);
         chassis::set(now_mode);
 
         if (now_mode == chassis::mode::wheel)
@@ -609,9 +601,10 @@ extern "C" void app_start()
 #ifdef CAR_LOG
     logger::mark(logger::create_control);
 #endif
-    if (const auto created = tx_thread_create(&control_thread, const_cast<CHAR*>("chassis"), run_control, 0,
-            control_stack, sizeof(control_stack), control_priority, control_priority,
-            TX_NO_TIME_SLICE, TX_AUTO_START); created != TX_SUCCESS)
+    if (const auto created = tx_thread_create(&control_thread, const_cast<CHAR*>("chassis"),
+            run_control, 0, control_stack, sizeof(control_stack), control_priority,
+            control_priority, TX_NO_TIME_SLICE, TX_AUTO_START);
+        created != TX_SUCCESS)
     {
 #ifdef CAR_LOG
         logger::state.error = created;
