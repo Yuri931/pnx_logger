@@ -94,9 +94,9 @@ struct arm_config
         uint32_t elbow_us; // 小臂脉宽
     };
 
-    preset circle{1100, 1202};  // 圆键
-    preset square{1730, 1108};  // 方键
-    preset r1{1382, 1720};      // R1
+    preset circle{1100, 1202};  // 圆键过隧道
+    preset square{1586, 924};   // 方键投放
+    preset r1{1382, 1720};      // R1，夹取
     uint32_t reset_step_us = 5; // 缓冲
     uint32_t reset_period_ms = 10;
 };
@@ -130,7 +130,7 @@ inline constexpr stair_arm_config stair_arms[] = {
 struct stair_config
 {
     uint32_t period_ms = 20;            // 摇臂控制节拍
-    float pulse_rate_us_per_s = 350.0f; // 摇臂脉宽变化速度，us/s
+    float pulse_rate_us_per_s = 700.0f; // 摇臂脉宽变化速度，us/s
     float accel_mps2 = 0.5f;            // 自动阶段车速斜坡，m/s²
 
     float climb_velocity = 0.15f;     // S1/S2：前臂下压、前移时的车速，m/s

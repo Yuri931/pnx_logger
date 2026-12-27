@@ -25,8 +25,8 @@ static_assert(!claw_enabled || (open_us >= claw.min_pulse_us && open_us <= claw.
     "Set the two measured gripper pulse widths before enabling it");
 
 // 自动模式独立限速。架空先试正负方向，逐步调高。原手动限速保持不变。
-inline constexpr float max_speed = 0.7f; // 平移合速度，m/s
-inline constexpr float max_spin = 4.0f;  // rad/s
+inline constexpr float max_speed = 5.0f; // 平移合速度，m/s
+inline constexpr float max_spin = 20.0f; // rad/s
 inline constexpr uint32_t can_timeout_ms = tuning::feedback_timeout_ms;
 
 // 在调试器里查看，写入者只有控制线程。

@@ -23,6 +23,123 @@
 
 #include "stair.hpp"
 
+#include "attitude.hpp"
+#include "bmi088.hpp"
+#include <cmath>
+
+namespace
+{
+// false: observe only, never overwrite omega
+constexpr bool apply_yaw_hold = false;
+constexpr float yaw_kp = 1.0f;
+constexpr float yaw_kd = 0.0f;
+constexpr float yaw_limit = 0.08f;   // rad/s
+constexpr float min_speed = 0.03f;   // m/s
+constexpr uint32_t imu_max_age = 10; // ms
+
+bool imu_started = false;
+msg::subscriber<imu::attitude::state> imu_sub{};
+imu::attitude::state imu_last{};
+bool yaw_locked = false;
+bool yaw_inhibited = false;
+float yaw_ref = 0.0f;
+
+volatile float dbg_yaw = 0, dbg_wz = 0, dbg_err = 0;
+volatile float dbg_raw_w = 0, dbg_corr = 0, dbg_out_w = 0;
+volatile uint32_t dbg_imu_ok = 0, dbg_yaw_mode = 0;
+
+bool poll_attitude()
+{
+    using namespace imu::attitude;
+    if (!imu_started)
+    {
+        return false;
+    }
+    if (!imu_sub)
+    {
+        imu_sub = output.subscribe();
+    }
+    if (!imu_sub)
+    {
+        return false;
+    }
+
+    state sample{};
+    const auto result = imu_sub.read(sample);
+    if (result == pnxtypes::status::ok)
+    {
+        if (sample.received_ms - imu_last.received_ms > imu_max_age)
+        {
+            yaw_locked = false;
+        }
+        imu_last = sample;
+    }
+    else if (result != pnxtypes::status::busy)
+    {
+        return false;
+    }
+    const auto& s = imu_last;
+    return s.device == source::bmi088 && s.online && s.stage == phase::running &&
+           s.result == pnxtypes::status::ok && HAL_GetTick() - s.received_ms <= imu_max_age &&
+           std::isfinite(s.yaw) && std::isfinite(s.gyro.z);
+}
+
+void adjust_heading(bool automatic, chassis::mode mode, chassis::target& cmd)
+{
+    const bool valid = poll_attitude();
+    dbg_imu_ok = valid;
+    dbg_yaw = imu_last.yaw;
+    dbg_wz = imu_last.gyro.z;
+    dbg_raw_w = cmd.omega;
+    dbg_out_w = cmd.omega;
+    dbg_err = 0;
+    dbg_corr = 0;
+    dbg_yaw_mode = 0;
+
+    const bool translation = automatic && mode == chassis::mode::wheel && vision::state.driving() &&
+                             !vision::state.stopped && cmd.omega == 0.0f &&
+                             cmd.vx * cmd.vx + cmd.vy * cmd.vy >= min_speed * min_speed;
+    if (!translation)
+    {
+        yaw_locked = false;
+        yaw_inhibited = false;
+        return;
+    }
+    if (!valid || yaw_inhibited)
+    {
+        yaw_locked = false;
+        dbg_yaw_mode = 1;
+        return;
+    }
+    if (!yaw_locked)
+    {
+        yaw_ref = imu_last.yaw;
+        yaw_locked = true;
+        dbg_yaw_mode = 2;
+        return;
+    }
+
+    const float e = std::remainder(yaw_ref - imu_last.yaw, 6.283185307f);
+    dbg_err = e;
+    if (!std::isfinite(e) || std::fabs(e) > 0.175f)
+    {
+        yaw_inhibited = true;
+        yaw_locked = false;
+        dbg_yaw_mode = 1;
+        return;
+    }
+    const float correction =
+        std::clamp(yaw_kp * e - yaw_kd * imu_last.gyro.z, -yaw_limit, yaw_limit);
+    dbg_corr = correction;
+    dbg_yaw_mode = apply_yaw_hold ? 3 : 2;
+    if (apply_yaw_hold)
+    {
+        cmd.omega = correction;
+    }
+    dbg_out_w = cmd.omega;
+}
+} // namespace
+
 volatile bool whole_arm = true;
 volatile uint8_t arm_index = 0;
 
@@ -188,10 +305,8 @@ void run_control(ULONG)
         const bool permitted = remotes::enabled();
         const uint16_t buttons = fresh && permitted ? remote.buttons : 0;
         const uint16_t edges = static_cast<uint16_t>(buttons & ~last_buttons);
-        const bool select_pressed =
-            (edges & ps2_remote::button_select) && (driving.automatic || !wait_neutral);
 
-        if (driving.update(permitted, select_pressed, false))
+        if (driving.update(permitted, false, false))
         {
             drive_target = {};
             resetting = false;
@@ -289,10 +404,12 @@ void run_control(ULONG)
         //         }
         chassis::mode now_mode = chassis::mode::relax;
         chassis::target target{};
-        if (vision::update(automatic, now_mode, target))
+        const bool auto_path = vision::update(automatic, now_mode, target);
+        adjust_heading(auto_path, now_mode, target);
+
+        if (auto_path)
         {
             update_led(ui, automatic);
-            // chassis::select(bench);
             chassis::set(now_mode);
             chassis::command(target);
             chassis::update();
@@ -513,10 +630,8 @@ void run_control(ULONG)
 
 extern "C" void app_start()
 {
-    // arm_bench::start();
-    // return;
-
     (void)bsp::dwt::init();
+    imu_started = imu::start_bmi088() == pnxtypes::status::ok;
 #ifdef CAR_LOG
     logger::initialize(bsp::dwt::state.cpu_freq_hz);
 #endif

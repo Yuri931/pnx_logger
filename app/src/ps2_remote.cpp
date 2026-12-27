@@ -30,7 +30,7 @@ volatile diagnostics diag{};
 namespace
 {
 constexpr ULONG stack_size = 2048;
-constexpr uint32_t retry_interval_ms = 500;
+constexpr uint32_t retry_interval_ms = 300;
 constexpr uint32_t timeout_ms = user_config::remoter::offline_timeout_ms;
 constexpr uint32_t transfer_timeout_ms = 5;
 
@@ -137,7 +137,7 @@ void run(ULONG) // 线程入口
 {
 #ifdef CAR_LOG
     logger::state.ps2_started = 1;
-    control::exit_button exit_button{};
+
 #endif
     static constexpr uint8_t query[remotes::ps2::frame_size]{0x01, 0x42, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00};
@@ -189,14 +189,15 @@ void run(ULONG) // 线程入口
                 ++diag.bad_frames;
             }
         }
-#ifdef CAR_LOG
-        // 权限关闭后 decode() 已清空按钮，仅从有效的低有效原始帧取 SELECT。
-        const bool select_down = (raw.bytes[3] & button_select) == 0;
-        if (exit_button.update(diag.permitted, valid, now - last_good > timeout_ms, select_down))
-        {
-            remotes::set_enabled(true);
-        }
-#endif
+        // #ifdef CAR_LOG
+        //         // 权限关闭后 decode() 已清空按钮，仅从有效的低有效原始帧取 SELECT。
+        //         const bool select_down = (raw.bytes[3] & button_select) == 0;
+        //         if (exit_button.update(diag.permitted, valid, now - last_good > timeout_ms,
+        //         select_down))
+        //         {
+        //             remotes::set_enabled(true);
+        //         }
+        // #endif
         if (valid)
         {
             last_good = now;
@@ -214,15 +215,15 @@ void run(ULONG) // 线程入口
                 publish(translate(sample));
             }
         }
-        const bool retry_now = !valid && now - last_good > timeout_ms &&
-                               now - last_retry >= retry_interval_ms;
+        const bool retry_now =
+            !valid && now - last_good > timeout_ms && now - last_retry >= retry_interval_ms;
 #ifdef CAR_LOG
         const float axes[]{sample.lx, sample.ly, sample.rx, sample.ry};
         const bool published = valid && !diag.waiting && diag.permitted;
-        const uint8_t flags = received | (valid << 1) | (published << 2) |
-                              (diag.waiting << 3) | (diag.permitted << 4);
+        const uint8_t flags = received | (valid << 1) | (published << 2) | (diag.waiting << 3) |
+                              (diag.permitted << 4);
         logger::pad(now, received ? last_raw.bytes : raw.bytes, axes, sample.buttons, flags,
-                    snapshot_ms, diag.io_errors, diag.retries + retry_now, good_gap_ms);
+            snapshot_ms, diag.io_errors, diag.retries + retry_now, good_gap_ms);
 #endif
         if (retry_now)
         {
