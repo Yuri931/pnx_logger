@@ -141,10 +141,7 @@ void run_control(ULONG)
 
     // 机械臂：整臂 / 单舵机
 
-    arm::pose pose{};
-    bool have_pose = false;
-    float joint_angle[servo_count]{tuning::servos[0].zero_angle_rad,
-        tuning::servos[1].zero_angle_rad};
+    auto goal = tuning::arm.circle;
 
     bool resetting = false;
     uint32_t reset_ms = 0;
@@ -325,22 +322,22 @@ void run_control(ULONG)
         // }
 
         // ── 机械臂：R1 切整臂/单舵机，R2 单舵机模式下换舵机 ────────────────
-        if ((pressed & ps2_remote::button_r1) != 0)
-        {
-            whole_arm = !whole_arm;
+        // if ((pressed & ps2_remote::button_r1) != 0)
+        // {
+        //     whole_arm = !whole_arm;
 
-            // 进单舵机模式时接管当前姿态，否则第一下会把臂拽回中位。
-            if (!whole_arm && have_pose)
-            {
-                joint_angle[0] = pose.q1;
-                joint_angle[1] = pose.theta2;
-            }
-        }
+        //     // 进单舵机模式时接管当前姿态，否则第一下会把臂拽回中位。
+        //     if (!whole_arm && have_pose)
+        //     {
+        //         joint_angle[0] = pose.q1;
+        //         joint_angle[1] = pose.theta2;
+        //     }
+        // }
 
-        if ((pressed & ps2_remote::button_r2) != 0 && !whole_arm)
-        {
-            arm_index = static_cast<uint8_t>((arm_index + 1) % servo_count);
-        }
+        // if ((pressed & ps2_remote::button_r2) != 0 && !whole_arm)
+        // {
+        //     arm_index = static_cast<uint8_t>((arm_index + 1) % servo_count);
+        // }
 
         // ── 底盘指令 ──────────────────────────────────────────────────────
         if (online)
@@ -359,9 +356,32 @@ void run_control(ULONG)
             const bool left = (buttons & ps2_remote::button_left) != 0;
             const bool right = (buttons & ps2_remote::button_right) != 0;
 
-            if ((pressed & ps2_remote::button_circle) != 0)
+            const uint16_t pose_keys =
+                ps2_remote::button_circle | ps2_remote::button_square | ps2_remote::button_r1;
+
+            if (pressed & pose_keys)
             {
-                resetting = true;
+                if (pressed & ps2_remote::button_circle)
+                {
+                    goal = tuning::arm.circle;
+                }
+                else if (pressed & ps2_remote::button_square)
+                {
+                    goal = tuning::arm.square;
+                }
+                else
+                {
+                    goal = tuning::arm.r1;
+                }
+
+                const auto& base = tuning::servos[0];
+                const auto& elbow = tuning::servos[1];
+
+                // 目标脉宽在舵机限位内才执行
+                resetting =
+                    goal.base_us >= base.min_pulse_us && goal.base_us <= base.max_pulse_us &&
+                    goal.elbow_us >= elbow.min_pulse_us && goal.elbow_us <= elbow.max_pulse_us;
+
                 reset_ms = now;
             }
             if (resetting && now - reset_ms >= tuning::arm.reset_period_ms)
@@ -372,29 +392,29 @@ void run_control(ULONG)
                 uint32_t b = TIM1->CCR1;
                 uint32_t e = TIM1->CCR2;
 
-                if (b < tuning::arm.reset_base_us)
+                if (b < goal.base_us)
                 {
-                    b = std::min(b + tuning::arm.reset_step_us, tuning::arm.reset_base_us);
+                    b = std::min(b + tuning::arm.reset_step_us, goal.base_us);
                 }
-                else if (b > tuning::arm.reset_base_us)
+                else if (b > goal.base_us)
                 {
-                    b = std::max(b - tuning::arm.reset_step_us, tuning::arm.reset_base_us);
+                    b = std::max(b - tuning::arm.reset_step_us, goal.base_us);
                 }
 
-                if (e < tuning::arm.reset_elbow_us)
+                if (e < goal.elbow_us)
                 {
-                    e = std::min(e + tuning::arm.reset_step_us, tuning::arm.reset_elbow_us);
+                    e = std::min(e + tuning::arm.reset_step_us, goal.elbow_us);
                 }
-                else if (e > tuning::arm.reset_elbow_us)
+                else if (e > goal.elbow_us)
                 {
-                    e = std::max(e - tuning::arm.reset_step_us, tuning::arm.reset_elbow_us);
+                    e = std::max(e - tuning::arm.reset_step_us, goal.elbow_us);
                 }
 
                 (void)servo::set_pulse_width_us(base, b);
                 (void)servo::set_pulse_width_us(elbow, e);
                 reset_ms = now;
 
-                if (b == tuning::arm.reset_base_us && e == tuning::arm.reset_elbow_us)
+                if (b == goal.base_us && e == goal.elbow_us)
                 {
                     resetting = false;
                 }
@@ -408,14 +428,8 @@ void run_control(ULONG)
 
                 arm_x = tuning::arm.l1_mm * std::cos(q1) + tuning::arm.l3_mm * std::cos(phi);
                 arm_y = tuning::arm.l1_mm * std::sin(q1) + tuning::arm.l3_mm * std::sin(phi);
-
-                pose.q1 = q1;
-                pose.theta2 = theta2;
-                have_pose = true;
-                joint_angle[0] = q1;
-                joint_angle[1] = theta2;
             }
-            if (whole_arm)
+            else if (!resetting)
             {
                 const uint16_t arm_keys = ps2_remote::button_up | ps2_remote::button_down |
                                           ps2_remote::button_left | ps2_remote::button_right;
@@ -455,44 +469,10 @@ void run_control(ULONG)
                     {
                         arm_x = nx;
                         arm_y = ny;
-                        pose = solved;
-                        have_pose = true;
                     }
                 }
             }
-            else
-            {
-                const float step = tuning::calib_step_deg * 0.01745329f;
-                bool jogged = false;
-
-                if ((pressed & ps2_remote::button_up) != 0)
-                {
-                    joint_angle[arm_index] += step;
-                    jogged = true;
-                }
-                if ((pressed & ps2_remote::button_down) != 0)
-                {
-                    joint_angle[arm_index] -= step;
-                    jogged = true;
-                }
-
-                if (jogged)
-                {
-                    const auto& s = tuning::servos[arm_index];
-                    auto& angle = joint_angle[arm_index];
-
-                    const float a =
-                        s.zero_angle_rad + (s.min_pulse_us - s.zero_pulse_us) / s.us_per_rad;
-                    const float b =
-                        s.zero_angle_rad + (s.max_pulse_us - s.zero_pulse_us) / s.us_per_rad;
-
-                    angle = std::clamp(angle, std::min(a, b), std::max(a, b));
-
-                    (void)servo::set_angle(s, angle);
-                }
-            }
         }
-
         update_led(ui, automatic);
 
         // chassis::select(bench);
