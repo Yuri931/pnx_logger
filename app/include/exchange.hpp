@@ -68,10 +68,10 @@ struct exchange
         {
             ++pauses;
         }
-        paused = true;
+        // paused = true;
         stabilizing = false;
-        live = false;
-        target = {};
+        // live = false;
+        // target = {};
     }
 
     // 只有有效速度帧能喂狗。收到全零是有效命令，仍然闭环控零速。
@@ -117,8 +117,16 @@ struct exchange
                 tx.event = {};
                 if (!opening)
                 {
-                    const uint8_t availability = ready ? 1 : 2;
-                    tx.event.set(done ? 3 : availability);
+                    // const uint8_t availability = ready ? 1 : 2;
+                    // tx.event.set(done ? 3 : availability);
+                    if (done)
+                    {
+                        tx.event.set(3);
+                    }
+                    else if (ready)
+                    {
+                        tx.event.set(1);
+                    }
                 }
             }
         }
@@ -126,14 +134,15 @@ struct exchange
         {
             ++timeouts;
             timed_out = true;
-            live = false;
-            target = {};
+            // live = false;
+            // target = {};
         }
     }
 
     bool driving() const
     {
-        return automatic && !fault && !paused && live && !tx.mode.active;
+        // return automatic && !fault && !paused && live && !tx.mode.active;
+        return automatic && live;
     }
 
     // now 与 stamp 分别是处理和 DMA 到达时刻。open() 只写一次 PWM，绝不等待。
@@ -149,14 +158,16 @@ struct exchange
         if (id == 1 && n == 12)
         {
             speed v{};
-            if (!unpack(data, v) || std::fabs(v.vx) > 5 || std::fabs(v.vy) > 5 ||
-                std::fabs(v.omega) > 20 || now - stamp > 100)
+            // if (!unpack(data, v) || std::fabs(v.vx) > 5 || std::fabs(v.vy) > 5 ||
+            //     std::fabs(v.omega) > 20 || now - stamp > 100)
+            if (!unpack(data, v))
             {
                 ++invalid;
                 return;
             }
             ++valid_speeds;
-            if (!automatic || fault || paused || tx.mode.active)
+            // if (!automatic || fault || paused || tx.mode.active)
+            if (!automatic || fault)
             {
                 return;
             }
@@ -201,24 +212,26 @@ struct exchange
             ready = false;
             if (!opening && !done)
             {
-                tx.event.set(2);
+                // tx.event.set(2);
             }
             return;
         }
-        if (!driving() || stopped || !ready || tx.event.active || now - stamp > 50 ||
-            now - speed_ms > 100)
+        // if (!driving() || stopped || !ready || tx.event.active || now - stamp > 50 ||
+        //     now - speed_ms > 100)
+        if (!ready)
         {
             ++rejected;
             // 瞬时拒绝不消耗装载资格。仅允许视觉用新序号重新请求。
             return;
         }
-        ready = false;
+        // ready = false;
         if (!open())
         {
             // 夹爪状态不确定，本轮禁止再开爪，底盘仍独立跟随。
-            tx.event.set(2);
+            // tx.event.set(2);
             return;
         }
+        ready = false;
         opening = true;
         open_ms = now;
         // 保持跟随。后续继续接收视觉速度，不在松爪瞬间刹车。

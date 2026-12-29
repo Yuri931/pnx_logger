@@ -150,8 +150,20 @@ void manual_claw(uint16_t pressed, uint16_t held, uint32_t now) noexcept
 
     if (claw_pulse_us == target || now - last_claw_move_ms < claw_step_period_ms)
     {
+        // manual_closing = false;
+        // closed = close_written;
+        // closed_ms = now;
+        // loaded = true; // 加的
         return;
+        // 不重新写 PWM，保持松开三角键前的最后脉宽
     }
+    // else if ((pressed & ps2_remote::button_square) && closed && now - closed_ms >= closing_ms)
+    // {
+    //     // 方块确认的是夹持物。方向键只调臂，不改变装载状态。
+    //     loaded = true;
+    // }
+    //     return;
+    // }
 
     last_claw_move_ms = now;
 

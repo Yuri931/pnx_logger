@@ -88,6 +88,13 @@ int main(void)
     MX_CAN1_Init();
     MX_CAN2_Init();
     MX_SPI1_Init();
+    // CubeMX 的 SPI1 默认低位先发。板载 BMI088 的读写位在最高位，APB2 / 16 为 5.25 MHz。
+    hspi1.Init.FirstBit = SPI_FIRSTBIT_MSB;
+    hspi1.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_16;
+    if (HAL_SPI_Init(&hspi1) != HAL_OK)
+    {
+        Error_Handler();
+    }
     board_init_spi2();
     MX_TIM1_Init();
 

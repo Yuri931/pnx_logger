@@ -53,6 +53,10 @@ inline constexpr float bench_max_velocity = 20.0f;  // rad/s，约 95 rpm 输出
 inline constexpr float body_max_velocity = 0.60f;   // 整车平移 m/s
 inline constexpr float body_max_omega = 1.50f;      // 整车自转 rad/s
 
+// 航向误差 rad → 角速度 rad/s。可在调试器中修改，设为 0 关闭锁角。
+inline volatile float heading_kp = 1.0f;
+inline constexpr uint32_t heading_timeout_ms = 20;
+
 inline constexpr float body_linear_decel = 1.0f;   // 平移减速 m/s²
 inline constexpr float body_angular_decel = 0.10f; // 自转减速 rad/s²
 
