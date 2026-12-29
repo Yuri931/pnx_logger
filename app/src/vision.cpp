@@ -28,8 +28,8 @@ bool first = true;
 uint32_t claw_pulse_us = open_us;
 uint32_t last_claw_move_ms = 0;
 
-constexpr uint32_t claw_step_us = 10;
-constexpr uint32_t claw_step_period_ms = 16;
+constexpr uint32_t claw_step_us = 10;        // 10
+constexpr uint32_t claw_step_period_ms = 10; // 16
 
 memory::buffer<96> dma_rx RAM_D1_BSS;
 

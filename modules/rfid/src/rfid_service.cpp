@@ -80,6 +80,12 @@ void run(ULONG)
     uint32_t sent_ms = 0;
     uint32_t wait_ms = user_config::rfid::startup_ms;
     uint32_t idle_ms = HAL_GetTick();
+
+    // RFID 禁用遥控器的起始时间
+    uint32_t disabled_ms = 0;
+
+    // 自动兑换区最长时间 60 秒
+    constexpr uint32_t auto_timeout_ms = 60000U;
     for (;;)
     {
         uint8_t bytes[sizeof(received)]{};
@@ -145,12 +151,29 @@ void run(ULONG)
                 ++current.sequence;
                 current.online = true;
                 current.last_status = status::ok;
+                // 保存本次读卡前的区域状态
+                const bool was_inside = access.inside;
+
+                // 处理 RFID 数据，更新遥控器权限
                 const auto beeps = access.accept(data);
+
+                // 只有从区域外进入区域内时才开始计时
+                if (!was_inside && access.inside)
+                {
+                    disabled_ms = now;
+                }
+
                 if (beeps != 0)
                 {
                     current.buzzer_status = sound.play(beeps, now);
                 }
             }
+        }
+        // RFID 禁控满 60 秒，自动恢复遥控器
+        if (access.inside && !remotes::enabled() && now - disabled_ms >= auto_timeout_ms)
+        {
+            remotes::set_enabled(true);
+            current.buzzer_status = sound.play(2, now);
         }
         // Protocol has no transaction ID. Require a quiet interval after a timeout.
         if (!pending && count != 0)

@@ -89,15 +89,20 @@ struct arm_config
     float y0_mm = -34.33959f;
     bool elbow_up = true;
     float grip_width = 100.0f; // 小臂末端到夹爪中心的距离
-    // float x_min_mm = -290.0f;
-    // float x_max_mm = 290.0f;
-    // float y_min_mm = -290.0f;
-    // float y_max_mm = 290.0f;
+
     uint32_t step_period_ms = 100; // 按住方向键时，每 100 ms 走一步
-    uint32_t reset_base_us = 1500; // 复位
-    uint32_t reset_elbow_us = 1500;
-    uint32_t reset_step_us = 3; // 缓冲
-    uint32_t reset_period_ms = 20;
+
+    struct preset
+    {
+        uint32_t base_us;  // 大臂脉宽
+        uint32_t elbow_us; // 小臂脉宽
+    };
+
+    preset circle{1100, 1202};  // 圆键过隧道
+    preset square{1586, 924};   // 方键投放
+    preset r1{1382, 1720};      // R1，夹取
+    uint32_t reset_step_us = 5; // 缓冲
+    uint32_t reset_period_ms = 10;
 };
 
 inline constexpr arm_config arm{};
@@ -129,7 +134,7 @@ inline constexpr stair_arm_config stair_arms[] = {
 struct stair_config
 {
     uint32_t period_ms = 20;            // 摇臂控制节拍
-    float pulse_rate_us_per_s = 350.0f; // 摇臂脉宽变化速度，us/s
+    float pulse_rate_us_per_s = 700.0f; // 摇臂脉宽变化速度，us/s
     float accel_mps2 = 0.5f;            // 自动阶段车速斜坡，m/s²
 
     float climb_velocity = 0.15f;     // S1/S2：前臂下压、前移时的车速，m/s
