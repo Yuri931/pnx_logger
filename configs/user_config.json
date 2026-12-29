@@ -74,12 +74,12 @@
         "offline_timeout_ms": 100
     },
     "ahrs": {
-        "thread_priority": 3,
+        "thread_priority": 6,
         "sample_period_ticks": 1,
         "max_dt": 0.02,
         "retry_period_ms": 1000,
         "warmup_timeout_ms": 60000,
-        "calibrate_on_start": false,
+        "calibrate_on_start": true,
         "dmimu_wait_ticks": 1,
         "dmimu_request_period_ms": 10,
         "dmimu_queue_frames": 32,
@@ -100,7 +100,7 @@
             "zero_rate_min_time": 1.0,
             "initial_tilt_stddev": 0.1,
             "initial_yaw_stddev": 0.001,
-            "initial_bias_stddev": 0.01,
+            "initial_bias_stddev": 0.0002,
             "min_bias_stddev": 0.0002
         },
         "gyro_offset": [

@@ -57,8 +57,7 @@ CMake 配置阶段自动生成头文件，构建时会检测 JSON 修改并重�
 | `application.imu_offset` | 应用参考点到 IMU 的位移，设备服务不自动执行位置补偿 |
 
 `boards.<板型>.ahrs_device` 选择 `bmi088`、`dmimu` 或 `none`，`ahrs` 保存调度参数。
-通过 `imu::start_bmi088()` 或 `imu::start_dmimu()` 启动，在 `imu::attitude::output`
-订阅姿态；配置项和共享 CAN 启动顺序见 [IMU 文档](modules/imu/README.md)。
+各后端的启动方式见 [模块接入文档](modules/README.md)。
 
 裁判系统通过 `referee::init(user_config::referee)` 启动。接收线程完成组帧、校验和解析，
 应用用 `referee::read(sample<T>&)` 读取已解析的数据；需要逐包处理时，在 `referee::callbacks`
@@ -67,6 +66,21 @@ CMake 配置阶段自动生成头文件，构建时会检测 JSON 修改并重�
 
 遥控输入选择、控制映射和失联策略由应用决定，使用方式见 [设备文档](devices/README.md)。
 共享总线须按各接口约定协调所有权和互斥；裁判回调运行在接收线程中，不能阻塞。
+
+### F407 C 板航向锁定
+
+当前应用在 `app_start()` 中启动板载 BMI088，控制线程订阅 `imu::attitude::output`。
+板级启动代码将 SPI1 设为高位先发、5.25 MHz，手柄独占 SPI2。AHRS 线程优先级为 6，
+低于底盘线程的 5，避免传感器重新初始化时的忙等阻塞底盘。
+
+- 手动模式下，转向摇杆回中时锁住当前航向，平移和静止时均保持。视觉自动仅在平移且
+  `omega` 为零时锁角，全零帧和 Stop 保持零速。两种模式的非零 `omega` 均按原指令执行。
+- [`tuning::heading_kp`](app/include/tuning.hpp) 默认 1.0 s⁻¹，可在调试器中修改，设为 0 关闭。
+  最短航向误差（rad）乘以 Kp 得到纠偏角速度，限幅为 ±1.5 rad/s，平移给定不变。
+- 上电和 IMU 故障重启后保持整车静止，等待 4000 个校准样本。检测到轮动会重新计数。
+  运行中，ESKF 仅在 IMU 与四轮有效反馈均连续静止 1 s 后更新零速偏置，避免把慢速回正当成零偏。
+- IMU 未就绪、离线或姿态超过 20 ms 未更新时停用纠偏，重新接管时等新姿态再锁角。
+  BMI088 提供相对航向，长时间运行可能漂移。首次上车需核对车体逆时针转动时 yaw 是否增大。
 
 ## 开发环境
 

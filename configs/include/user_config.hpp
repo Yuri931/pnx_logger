@@ -79,14 +79,14 @@ inline constexpr math::vector3 imu_offset{0.0f, 0.0f, 0.0f};
 
 namespace ahrs
 {
-inline constexpr uint32_t thread_priority = 3;
+inline constexpr uint32_t thread_priority = 6;
 inline constexpr ULONG bmi088_stack_size = 8192;
 inline constexpr ULONG dmimu_stack_size = 2048;
 inline constexpr ULONG sample_period_ticks = 1;
 inline constexpr float max_dt = 0.02f;
 inline constexpr uint32_t retry_period_ms = 1000;
 inline constexpr uint32_t warmup_timeout_ms = 60000;
-inline constexpr bool calibrate_on_start = false;
+inline constexpr bool calibrate_on_start = true;
 inline constexpr ULONG dmimu_wait_ticks = 1;
 inline constexpr uint32_t dmimu_request_period_ms = 10;
 inline constexpr uint32_t dmimu_queue_frames = 32;
@@ -106,7 +106,7 @@ inline constexpr float static_filter_time_constant = 0.050000000000000003f;
 inline constexpr float zero_rate_min_time = 1.0f;
 inline constexpr float initial_tilt_stddev = 0.10000000000000001f;
 inline constexpr float initial_yaw_stddev = 0.001f;
-inline constexpr float initial_bias_stddev = 0.01f;
+inline constexpr float initial_bias_stddev = 0.00020000000000000001f;
 inline constexpr float min_bias_stddev = 0.00020000000000000001f;
 } // namespace eskf
 } // namespace ahrs

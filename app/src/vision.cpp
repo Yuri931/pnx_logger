@@ -150,10 +150,11 @@ void manual_claw(uint16_t pressed, uint16_t held, uint32_t now) noexcept
 
     if (claw_pulse_us == target || now - last_claw_move_ms < claw_step_period_ms)
     {
-        manual_closing = false;
-        closed = close_written;
-        closed_ms = now;
-        loaded = true; // 加的
+        // manual_closing = false;
+        // closed = close_written;
+        // closed_ms = now;
+        // loaded = true; // 加的
+        return;
         // 不重新写 PWM，保持松开三角键前的最后脉宽
     }
     // else if ((pressed & ps2_remote::button_square) && closed && now - closed_ms >= closing_ms)
@@ -161,26 +162,26 @@ void manual_claw(uint16_t pressed, uint16_t held, uint32_t now) noexcept
     //     // 方块确认的是夹持物。方向键只调臂，不改变装载状态。
     //     loaded = true;
     // }
-    return;
-}
+    //     return;
+    // }
 
-last_claw_move_ms = now;
+    last_claw_move_ms = now;
 
-uint32_t next = claw_pulse_us;
+    uint32_t next = claw_pulse_us;
 
-if (next < target)
-{
-    next += std::min(claw_step_us, target - next);
-}
-else
-{
-    next -= std::min(claw_step_us, next - target);
-}
+    if (next < target)
+    {
+        next += std::min(claw_step_us, target - next);
+    }
+    else
+    {
+        next -= std::min(claw_step_us, next - target);
+    }
 
-if (write_claw(next))
-{
-    claw_pulse_us = next;
-}
+    if (write_claw(next))
+    {
+        claw_pulse_us = next;
+    }
 }
 
 bool update(bool automatic, chassis::mode& mode, chassis::target& target) noexcept

@@ -7,6 +7,7 @@
 #include "dji_manager.hpp"
 #include "m2006.hpp"
 #include "tuning.hpp"
+#include "../../modules/imu/bmi088/src/motion.hpp"
 
 #include <cmath>
 
@@ -244,8 +245,13 @@ bool measure(target& value, uint32_t max_age_ms) noexcept
     __set_PRIMASK(mask);
     if (!ok)
     {
+        imu::wheel_motion.store(imu::motion::unknown, std::memory_order_relaxed);
         return false;
     }
+    // 四轮反馈来自整数 RPM。逐轮判断，避免平移或打滑时反解的角速度恰好为零。
+    const bool stopped = v[0] == 0 && v[1] == 0 && v[2] == 0 && v[3] == 0;
+    imu::wheel_motion.store(stopped ? imu::motion::stationary : imu::motion::moving,
+        std::memory_order_relaxed);
     for (uint8_t i = 0; i < 4; ++i)
     {
         v[i] *= tuning::direction[i] * tuning::wheel_radius;

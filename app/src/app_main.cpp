@@ -4,7 +4,9 @@
 #include "vision.hpp"
 #include "tuning.hpp"
 
+#include "attitude.hpp"
 #include "bsp_dwt.hpp"
+#include "constrains.hpp"
 
 #include "main.h"
 
@@ -37,6 +39,51 @@ constexpr ULONG control_stack_size = 4096;
 TX_THREAD control_thread{};
 
 alignas(8) uint8_t control_stack[control_stack_size]{};
+
+// 启动时订阅一次，之后只有底盘控制线程访问。两次发布之间复用最近的有效姿态。
+struct heading_hold
+{
+    msg::subscriber<imu::attitude::state> input{};
+    imu::attitude::state sample{};
+    float reference = 0.0f;
+    bool locked = false;
+
+    void apply(chassis::target& target, bool enabled) noexcept
+    {
+        const uint32_t previous_ms = sample.received_ms;
+        const bool updated = input.read(sample) == pnxtypes::status::ok;
+        // 最新值订阅可能跳过离线帧，跨采样中断不能沿用恢复前的目标。
+        if (updated && sample.received_ms - previous_ms > tuning::heading_timeout_ms)
+        {
+            locked = false;
+        }
+        const float kp = tuning::heading_kp;
+        if (!enabled || target.omega != 0.0f || !std::isfinite(kp) || kp <= 0.0f ||
+            !sample.online || sample.stage != imu::attitude::phase::running ||
+            HAL_GetTick() - sample.received_ms > tuning::heading_timeout_ms ||
+            !std::isfinite(sample.yaw))
+        {
+            locked = false;
+            return;
+        }
+
+        // 转向回中或姿态恢复时，以此刻的航向为准，避免拉回旧角度。
+        if (!locked)
+        {
+            if (!updated)
+            {
+                return;
+            }
+            reference = sample.yaw;
+            locked = true;
+            return;
+        }
+        const float error = math::wrap(reference - sample.yaw, -math::pi, math::pi);
+        target.omega = math::limit_abs(kp * error, tuning::body_max_omega);
+    }
+};
+
+heading_hold heading{};
 
 constexpr uint8_t servo_count =
     static_cast<uint8_t>(sizeof(tuning::servos) / sizeof(tuning::servos[0]));
@@ -164,7 +211,8 @@ void run_control(ULONG)
         ++logger::state.loops;
         logger::state.stage = logger::fetch;
 #endif
-        if (!chassis::service_can(HAL_GetTick()))
+        const bool can_ready = chassis::service_can(HAL_GetTick());
+        if (!can_ready)
         {
             vision::state.pause();
             // latched = chassis::mode::relax;
@@ -201,6 +249,7 @@ void run_control(ULONG)
 
         if (driving.update(permitted, select_pressed, false))
         {
+            heading.locked = false;
             drive_target = {};
             resetting = false;
             wait_neutral = true;
@@ -299,6 +348,10 @@ void run_control(ULONG)
         chassis::target target{};
         if (vision::update(automatic, now_mode, target))
         {
+            // 视觉全零帧和 Stop 必须保持零速。
+            const bool translating = target.vx != 0.0f || target.vy != 0.0f;
+            heading.apply(target, can_ready && now_mode == chassis::mode::wheel && translating &&
+                                      !vision::state.timed_out);
             update_led(ui, automatic);
             // chassis::select(bench);
             chassis::set(now_mode);
@@ -502,6 +555,7 @@ void run_control(ULONG)
 
         // chassis::select(bench);
         chassis::set(now_mode);
+        heading.apply(target, can_ready && now_mode == chassis::mode::wheel);
 
         if (now_mode == chassis::mode::wheel)
         {
@@ -602,6 +656,14 @@ extern "C" void app_start()
         Error_Handler();
         return;
     }
+
+#if USER_AHRS_DEVICE == 1
+    // IMU 未就绪时保留原速度控制，启动失败也不阻塞底盘。
+    if (imu::start_bmi088() == pnxtypes::status::ok)
+    {
+        heading.input = imu::attitude::output.subscribe();
+    }
+#endif
 
 #ifdef CAR_LOG
     logger::mark(logger::create_control);

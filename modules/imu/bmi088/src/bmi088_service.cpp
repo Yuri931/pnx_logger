@@ -2,6 +2,7 @@
 #include "attitude_eskf.hpp"
 #include "bmi088.hpp"
 #include "bsp_dwt.hpp"
+#include "motion.hpp"
 #include "user_config.hpp"
 #include <cmath>
 
@@ -41,7 +42,6 @@ void run(ULONG)
     parameters.static_accel_tolerance = cfg::eskf::static_accel_tolerance;
     parameters.static_gyro_tolerance = cfg::eskf::static_gyro_tolerance;
     parameters.static_filter_time_constant = cfg::eskf::static_filter_time_constant;
-    parameters.zero_rate_min_time = cfg::eskf::zero_rate_min_time;
     parameters.initial_tilt_stddev = cfg::eskf::initial_tilt_stddev;
     parameters.initial_yaw_stddev = cfg::eskf::initial_yaw_stddev;
     parameters.initial_bias_stddev = cfg::eskf::initial_bias_stddev;
@@ -61,6 +61,7 @@ void run(ULONG)
         uint32_t last_temperature_ms = started_ms - user_config::bmi088_heater.period_ms;
         uint64_t last_sample_us = bsp::dwt::timeline_us();
         imu::bmi088::calibration calibration{};
+        float stationary_s = 0.0f;
         bool calibration_complete = !cfg::calibrate_on_start;
         bool warmup_complete = !user_config::bmi088_heater_enabled;
 
@@ -112,6 +113,12 @@ void run(ULONG)
             const auto sample_us = bsp::dwt::timeline_us();
             const float dt = static_cast<float>(sample_us - last_sample_us) * 1.0e-6f;
             last_sample_us = sample_us;
+            // 每次静止确认只使用一次，控制线程停止更新时不能继续学习零偏。
+            auto motion_state = wheel_motion.load(std::memory_order_relaxed);
+            if (motion_state != motion::standalone)
+            {
+                motion_state = wheel_motion.exchange(motion::unknown, std::memory_order_relaxed);
+            }
             current.online = false;
             if (!warmup_complete)
             {
@@ -120,7 +127,16 @@ void run(ULONG)
             else if (!calibration_complete)
             {
                 current.stage = phase::calibrating;
-                const auto progress = sensor.calibrate(calibration, gyro, accel);
+                // 慢速转动也可能通过陀螺仪方差检查，已知轮动时重新累计静止样本。
+                auto progress = status::busy;
+                if (motion_state == motion::moving)
+                {
+                    calibration = {};
+                }
+                else
+                {
+                    progress = sensor.calibrate(calibration, gyro, accel);
+                }
                 if (progress == status::ok)
                 {
                     calibration_complete = true;
@@ -142,6 +158,12 @@ void run(ULONG)
                     result = status::timeout;
                     break;
                 }
+                // 回正末段可能满足 IMU 的准静止条件，必须同时有连续的静止反馈。
+                stationary_s = motion_state == motion::stationary ? stationary_s + dt : 0.0f;
+                const bool allow_zero_rate = motion_state == motion::standalone ||
+                                             stationary_s >= cfg::eskf::zero_rate_min_time;
+                parameters.zero_rate_min_time =
+                    allow_zero_rate ? cfg::eskf::zero_rate_min_time : 0.0f;
                 filter.update(gyro.x, gyro.y, gyro.z, accel.x, accel.y, accel.z, dt);
                 const auto& attitude = filter.output();
                 const auto& q = attitude.quaternion;
